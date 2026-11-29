@@ -11,7 +11,7 @@
  * General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ * along with this program. If not, see <http://gnu.org>.
  *
  */
 
@@ -23,13 +23,17 @@ import com.winterhavenmc.deathchest.plugin.models.chestblock.SignChestBlock;
 import com.winterhavenmc.deathchest.plugin.models.deathchest.ValidDeathChest;
 import com.winterhavenmc.library.messagebuilder.resources.configuration.LanguageTag;
 
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.Chest;
+import org.bukkit.block.data.type.Sign;
+import org.bukkit.block.data.type.WallSign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.Player;
 
@@ -58,22 +62,23 @@ public record ChestSign(PluginMain plugin, Player player, ValidDeathChest deathC
 		BlockState chestState = chestBlock.getState();
 
 		// if block state is not chest, do nothing and return
-		if (!(chestState.getBlockData() instanceof Chest))
+		if (!(chestState.getBlockData() instanceof Chest chestData))
 		{
 			return;
 		}
 
 		// get chest block face direction from block data
-		BlockFace blockFace = ((Chest) chestState.getBlockData()).getFacing();
+		BlockFace blockFace = chestData.getFacing();
 
 		// if chest face is valid location, create wall sign
 		if (isValidSignLocation(chestBlock.getRelative(blockFace).getLocation()))
 		{
-			placeFrontSign(chestBlock, player, deathChest);
+			placeFrontSign(chestBlock, blockFace, player, deathChest);
 		}
 
 		// if front sign could not be placed and holograms are not enabled, place top sign
-		else if (!plugin.getConfig().getBoolean("holograms-enabled"))
+		else if (!plugin.getConfig().getBoolean("holograms-enabled")
+				&& isValidSignLocation(chestBlock.getRelative(BlockFace.UP).getLocation()))
 		{
 			placeTopSign(chestBlock, player, deathChest);
 		}
@@ -81,19 +86,18 @@ public record ChestSign(PluginMain plugin, Player player, ValidDeathChest deathC
 	}
 
 
-	private void placeFrontSign(final Block chestBlock, final Player player, final ValidDeathChest deathChest)
+	private void placeFrontSign(final Block chestBlock, final BlockFace chestFace, final Player player, final ValidDeathChest deathChest)
 	{
-		// get block adjacent to chest facing player direction
-		Block signBlock = chestBlock.getRelative(LocationUtilities.getCardinalBlockFace(player));
+		// get block adjacent to chest front face (already validated by isValidSignLocation)
+		Block signBlock = chestBlock.getRelative(chestFace);
 
-		// set block type to wall sign
-		signBlock.setType(Material.OAK_WALL_SIGN);
-
-		BlockState blockState = signBlock.getState();
-		org.bukkit.block.data.type.WallSign signBlockDataType = (org.bukkit.block.data.type.WallSign) blockState.getBlockData();
-		signBlockDataType.setFacing(LocationUtilities.getCardinalBlockFace(player));
-		blockState.setBlockData(signBlockDataType);
-		blockState.update();
+		// create wall sign block data and orient it outward from chest
+		BlockData blockData = Bukkit.createBlockData(Material.OAK_WALL_SIGN);
+		if (blockData instanceof WallSign wallSign)
+		{
+			wallSign.setFacing(chestFace);
+		}
+		signBlock.setBlockData(blockData, false);
 
 		finalizeSign(signBlock, player, deathChest);
 	}
@@ -104,14 +108,13 @@ public record ChestSign(PluginMain plugin, Player player, ValidDeathChest deathC
 		// get block on top of chest
 		Block signBlock = chestBlock.getRelative(BlockFace.UP);
 
-		// set block type to sign post
-		signBlock.setType(Material.OAK_SIGN);
-
-		BlockState blockState = signBlock.getState();
-		org.bukkit.block.data.type.Sign signBlockDataType = (org.bukkit.block.data.type.Sign) blockState.getBlockData();
-		signBlockDataType.setRotation(LocationUtilities.getCardinalBlockFace(player));
-		blockState.setBlockData(signBlockDataType);
-		blockState.update();
+		// create standing sign block data and set rotation
+		BlockData blockData = Bukkit.createBlockData(Material.OAK_SIGN);
+		if (blockData instanceof Sign sign)
+		{
+			sign.setRotation(LocationUtilities.getCardinalBlockFace(player));
+		}
+		signBlock.setBlockData(blockData, false);
 
 		finalizeSign(signBlock, player, deathChest);
 	}
@@ -141,7 +144,7 @@ public record ChestSign(PluginMain plugin, Player player, ValidDeathChest deathC
 		// get block state of sign block
 		BlockState signBlockState = signBlock.getState();
 
-		// if block has not been successfully transformed into a sign, return false
+		// if block has not been successfully transformed into a sign, return
 		if (!(signBlockState instanceof org.bukkit.block.Sign sign))
 		{
 			return;

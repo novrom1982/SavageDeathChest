@@ -466,6 +466,161 @@ public abstract class AbstractDeployment implements Deployment
 		recipient.sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&', text));
 		return true;
 	}
+	private static final java.util.Map<String, Long> PROTECTION_MSG_COOLDOWNS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	public static void sendProtectionMessage(final PluginMain plugin, final Player player, final MessageId messageId,
+											 final ValidDeathChest deathChest)
+	{
+		if (plugin == null || player == null || messageId == null || deathChest == null)
+		{
+			return;
+		}
+
+		final Player recipient = plugin.getServer().getPlayer(player.getUniqueId());
+		if (recipient == null || !recipient.isOnline())
+		{
+			return;
+		}
+
+		final String lang = plugin.getConfig().getString("language", "en-US");
+		final java.io.File langFile = new java.io.File(plugin.getDataFolder(), "language/" + lang + ".yml");
+		if (!langFile.exists())
+		{
+			return;
+		}
+
+		final org.bukkit.configuration.file.YamlConfiguration yaml =
+				org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(langFile);
+		final String key = messageId.name();
+
+		final String[] candidateBases = { key, "MESSAGES." + key, "messages." + key };
+		String foundBase = null;
+		for (final String base : candidateBases)
+		{
+			if (yaml.contains(base))
+			{
+				foundBase = base;
+				break;
+			}
+		}
+
+		if (foundBase == null || !yaml.getBoolean(foundBase + ".enabled", true))
+		{
+			return;
+		}
+
+		final long repeatDelaySeconds = yaml.getLong(foundBase + ".repeat-delay", 0L);
+		if (repeatDelaySeconds > 0)
+		{
+			final String cooldownKey = recipient.getUniqueId() + ":" + key;
+			final long now = System.currentTimeMillis();
+			final Long lastSent = PROTECTION_MSG_COOLDOWNS.get(cooldownKey);
+			if (lastSent != null && (now - lastSent) < (repeatDelaySeconds * 1000L))
+			{
+				return;
+			}
+			PROTECTION_MSG_COOLDOWNS.put(cooldownKey, now);
+		}
+
+		String text = yaml.getString(foundBase + ".string");
+		if (text == null) text = yaml.getString(foundBase + ".message");
+		if (text == null) text = yaml.getString(foundBase + ".text");
+		if (text == null && yaml.isString(foundBase)) text = yaml.getString(foundBase);
+		if (text == null || text.isEmpty())
+		{
+			return;
+		}
+
+		final String ownerName = (deathChest.ownerName() != null) ? deathChest.ownerName() : "";
+		final Location loc = deathChest.getLocation();
+		final String worldName = (loc.getWorld() != null) ? loc.getWorld().getName() : deathChest.worldName();
+
+		final long configProtectionMinutes = plugin.getConfig().getLong("chest-protection-time", 0L);
+		final long configExpireMinutes = plugin.getConfig().getLong("expire-time", 0L);
+
+		// Определяем целевой момент окончания защиты:
+		// Если chest-protection-time < 0, защита приравнивается ко времени жизни сундука (expirationTime / expire-time)
+		java.time.Instant targetEnd = null;
+		boolean isTrulyUnlimited = false;
+
+		if (configProtectionMinutes < 0)
+		{
+			if (deathChest.expirationTime() != null)
+			{
+				targetEnd = deathChest.expirationTime();
+			}
+			else if (configExpireMinutes > 0)
+			{
+				targetEnd = java.time.Instant.now().plus(java.time.Duration.ofMinutes(configExpireMinutes));
+			}
+			else
+			{
+				isTrulyUnlimited = true;
+			}
+		}
+		else if (deathChest.protectionTime() != null)
+		{
+			targetEnd = deathChest.protectionTime();
+		}
+		else if (configProtectionMinutes > 0)
+		{
+			targetEnd = java.time.Instant.now().plus(java.time.Duration.ofMinutes(configProtectionMinutes));
+		}
+
+		final String durationFormatted;
+		if (isTrulyUnlimited)
+		{
+			durationFormatted = yaml.getString("TIME_STRINGS.UNLIMITED", "unlimited time");
+		}
+		else
+		{
+			final long remainingMillis = (targetEnd != null)
+					? java.time.Duration.between(java.time.Instant.now(), targetEnd).toMillis()
+					: 0L;
+
+			if (remainingMillis <= 0)
+			{
+				durationFormatted = yaml.getString("TIME_STRINGS.LESS_THAN_ONE", "less than a minute");
+			}
+			else
+			{
+				// Округляем вверх до целых минут (как в оригинале, чтобы на 59-й минуте показывало 60/59 минут)
+				final long totalMinutes = Math.max(1L, (remainingMillis + 59_999L) / 60_000L);
+				if (totalMinutes >= 1440 && totalMinutes % 1440 == 0)
+				{
+					final long days = totalMinutes / 1440;
+					final String unit = yaml.getString(days == 1 ? "TIME_STRINGS.DAY" : "TIME_STRINGS.DAY_PLURAL", days == 1 ? "day" : "days");
+					durationFormatted = days + " " + unit;
+				}
+				else if (totalMinutes >= 60 && totalMinutes % 60 == 0)
+				{
+					final long hours = totalMinutes / 60;
+					final String unit = yaml.getString(hours == 1 ? "TIME_STRINGS.HOUR" : "TIME_STRINGS.HOUR_PLURAL", hours == 1 ? "hour" : "hours");
+					durationFormatted = hours + " " + unit;
+				}
+				else
+				{
+					final String unit = yaml.getString(totalMinutes == 1 ? "TIME_STRINGS.MINUTE" : "TIME_STRINGS.MINUTE_PLURAL", totalMinutes == 1 ? "minute" : "minutes");
+					durationFormatted = totalMinutes + " " + unit;
+				}
+			}
+		}
+
+
+		final String locFormatted = worldName + " [" + loc.getBlockX() + ", " + loc.getBlockY() + ", " + loc.getBlockZ() + "]";
+
+		text = text.replace("%OWNER%", ownerName).replace("{OWNER}", ownerName)
+				.replace("%PLAYER%", recipient.getName()).replace("{PLAYER}", recipient.getName())
+				.replace("%PROTECTION_DURATION%", durationFormatted).replace("{PROTECTION_DURATION}", durationFormatted)
+				.replace("%PROTECTION_DURATION_MINUTES%", durationFormatted).replace("{PROTECTION_DURATION_MINUTES}", durationFormatted)
+				.replace("%LOCATION%", locFormatted).replace("{LOCATION}", locFormatted)
+				.replace("%WORLD%", worldName).replace("{WORLD}", worldName)
+				.replace("%LOC_X%", String.valueOf(loc.getBlockX())).replace("%X%", String.valueOf(loc.getBlockX()))
+				.replace("%LOC_Y%", String.valueOf(loc.getBlockY())).replace("%Y%", String.valueOf(loc.getBlockY()))
+				.replace("%LOC_Z%", String.valueOf(loc.getBlockZ())).replace("%Z%", String.valueOf(loc.getBlockZ()));
+
+		recipient.sendMessage(ChatColor.translateAlternateColorCodes('&', text));
+	}
 
 
 	/**

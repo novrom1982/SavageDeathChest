@@ -194,7 +194,7 @@ final public class PermissionCheck
 	 * @param validDeathChest the deathchest that is being quick-looted
 	 */
 	public void performChecks(final Cancellable event, final Player player,
-	                          final ValidDeathChest validDeathChest, final ResultAction resultAction)
+							  final ValidDeathChest validDeathChest, final ResultAction resultAction)
 	{
 
 		// get protectionCheckResult of all protection plugin checks
@@ -276,16 +276,14 @@ final public class PermissionCheck
 		// if chest protection is enabled and has not expired, send message and return
 		if (isProtectionNotExpired(validDeathChest))
 		{
-			plugin.messageBuilder.compose(player, MessageId.CHEST_ACCESSED_PROTECTION_TIME)
-					.setMacro(Macro.DEATH_CHEST, validDeathChest)
-					.send();
+			com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+					.sendProtectionMessage(plugin, player, MessageId.CHEST_ACCESSED_PROTECTION_TIME, validDeathChest);
 		}
 		// else send player not-owner message
 		else
 		{
-			plugin.messageBuilder.compose(player, MessageId.NOT_OWNER)
-					.setMacro(Macro.DEATH_CHEST, validDeathChest)
-					.send();
+			com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+					.sendProtectionMessage(plugin, player, MessageId.NOT_OWNER, validDeathChest);
 		}
 
 		// play denied access sound

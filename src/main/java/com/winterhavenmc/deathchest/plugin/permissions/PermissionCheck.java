@@ -213,12 +213,9 @@ final public class PermissionCheck
 			event.setCancelled(true);
 			plugin.chestManager.getInventory(validDeathChest).ifPresent(inventory ->
 			{
-				String viewerName = inventory.getViewers().getFirst().getName();
 				plugin.soundConfig.playSound(player, SoundId.CHEST_DENIED_ACCESS);
-				plugin.messageBuilder.compose(player, MessageId.CHEST_CURRENTLY_OPEN)
-						.setMacro(Macro.DEATH_CHEST, validDeathChest)
-						.setMacro(Macro.VIEWER, viewerName)
-						.send();
+				com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+						.sendProtectionMessage(plugin, player, MessageId.CHEST_CURRENTLY_OPEN, validDeathChest);
 			});
 			return;
 		}
@@ -229,9 +226,8 @@ final public class PermissionCheck
 		{
 			event.setCancelled(true);
 			plugin.soundConfig.playSound(player, SoundId.CHEST_DENIED_ACCESS);
-			plugin.messageBuilder.compose(player, MessageId.NO_CREATIVE_ACCESS)
-					.setMacro(Macro.LOCATION, player.getLocation())
-					.send();
+			com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+					.sendProtectionMessage(plugin, player, MessageId.NO_CREATIVE_ACCESS, validDeathChest);
 			return;
 		}
 

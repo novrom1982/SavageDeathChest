@@ -558,9 +558,8 @@ public final class ChestManager
 		// if player is not null, send player message
 		if (player != null)
 		{
-			plugin.messageBuilder.compose(player, MessageId.CHEST_EXPIRED)
-					.setMacro(Macro.DEATH_CHEST, validDeathChest)
-					.send();
+			com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+					.sendProtectionMessage(plugin, player, MessageId.CHEST_EXPIRED, validDeathChest);
 		}
 	}
 
@@ -662,9 +661,8 @@ public final class ChestManager
 			}
 
 			// send player message
-			plugin.messageBuilder.compose(player, MessageId.INVENTORY_FULL)
-					.setMacro(Macro.LOCATION, player.getLocation())
-					.send();
+			com.winterhavenmc.deathchest.plugin.chests.deployment.AbstractDeployment
+					.sendProtectionMessage(plugin, player, MessageId.INVENTORY_FULL, validDeathChest);
 
 			// try to put remaining items back in chest
 			remainingItems = plugin.chestManager.fill(remainingItems, validDeathChest);

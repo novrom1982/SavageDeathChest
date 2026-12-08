@@ -128,6 +128,12 @@ public final class PlayerEventListener implements Listener
 		final String locationMode = plugin.getConfig().getString("chest-location", "DEATH").trim().toUpperCase();
 		if ("RESPAWN".equals(locationMode))
 		{
+			final Location wgRespawn = resolveWorldGuardRespawnFlag(player, deathLocation);
+			if (wgRespawn != null)
+			{
+				return wgRespawn;
+			}
+
 			Location respawn = player.getRespawnLocation();
 			if (respawn == null)
 			{
@@ -139,6 +145,7 @@ public final class PlayerEventListener implements Listener
 
 		return deathLocation;
 	}
+
 
 
 	private Player resolvePvpKiller(final Player victim)
@@ -231,5 +238,66 @@ public final class PlayerEventListener implements Listener
 				}
 			}
 		}, 1L);
+	}
+
+	private Location resolveWorldGuardRespawnFlag(final Player player, final Location deathLocation)
+	{
+		if (deathLocation == null || deathLocation.getWorld() == null)
+		{
+			return null;
+		}
+		if (Bukkit.getPluginManager().getPlugin("WorldGuard") == null)
+		{
+			return null;
+		}
+
+		try
+		{
+			final Class<?> wgClass = Class.forName("com.sk89q.worldguard.WorldGuard");
+			final Object wgInstance = wgClass.getMethod("getInstance").invoke(null);
+			final Object flagRegistry = wgClass.getMethod("getFlagRegistry").invoke(wgInstance);
+			final Object flag = flagRegistry.getClass().getMethod("get", String.class).invoke(flagRegistry, "respawn-location");
+			if (flag == null)
+			{
+				return null;
+			}
+
+			final Class<?> bukkitAdapter = Class.forName("com.sk89q.worldedit.bukkit.BukkitAdapter");
+			final Object weLocation = bukkitAdapter.getMethod("adapt", Location.class).invoke(null, deathLocation);
+
+			final Class<?> wgPluginClass = Class.forName("com.sk89q.worldguard.bukkit.WorldGuardPlugin");
+			final Object wgPlugin = wgPluginClass.getMethod("inst").invoke(null);
+			final Object localPlayer = wgPluginClass.getMethod("wrapPlayer", Player.class).invoke(wgPlugin, player);
+
+			final Object platform = wgClass.getMethod("getPlatform").invoke(wgInstance);
+			final Object regionContainer = platform.getClass().getMethod("getRegionContainer").invoke(platform);
+			final Object regionQuery = regionContainer.getClass().getMethod("createQuery").invoke(regionContainer);
+
+			final Class<?> weLocClass = Class.forName("com.sk89q.worldedit.util.Location");
+			final Object regionSet = regionQuery.getClass().getMethod("getApplicableRegions", weLocClass).invoke(regionQuery, weLocation);
+
+			final Class<?> regionAssociableClass = Class.forName("com.sk89q.worldguard.protection.association.RegionAssociable");
+			final Class<?> flagClass = Class.forName("com.sk89q.worldguard.protection.flags.Flag");
+			final Object flagValue = regionSet.getClass()
+					.getMethod("queryValue", regionAssociableClass, flagClass)
+					.invoke(regionSet, localPlayer, flag);
+
+			if (flagValue == null)
+			{
+				return null;
+			}
+
+			if (flagValue instanceof Location bukkitLoc)
+			{
+				return bukkitLoc.clone();
+			}
+
+			final Location adapted = (Location) bukkitAdapter.getMethod("adapt", weLocClass).invoke(null, flagValue);
+			return adapted != null ? adapted.clone() : null;
+		}
+		catch (final Throwable ignored)
+		{
+			return null;
+		}
 	}
 }

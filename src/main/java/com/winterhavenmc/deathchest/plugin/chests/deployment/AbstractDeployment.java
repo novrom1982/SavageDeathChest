@@ -156,8 +156,8 @@ public abstract class AbstractDeployment implements Deployment
 		// get current block at location
 		Block block = location.getBlock();
 
-		// set block material to chest
-		block.setType(Material.CHEST);
+		// set block material to chest without premature physics merge
+		block.setType(Material.CHEST, false);
 
 		// set custom inventory name
 		setCustomInventoryName(player, block);
@@ -177,6 +177,7 @@ public abstract class AbstractDeployment implements Deployment
 			plugin.chestManager.setMetadata(validChestBlock, deathChest);
 		}
 	}
+
 
 
 	/**
@@ -218,11 +219,11 @@ public abstract class AbstractDeployment implements Deployment
 	 */
 	void setChestBlockState(Block block, Chest.Type chestType)
 	{
-		BlockState chestBlockState = block.getState();
-		Chest chestBlockData = (Chest) chestBlockState.getBlockData();
-		chestBlockData.setType(chestType);
-		chestBlockState.setBlockData(chestBlockData);
-		chestBlockState.update();
+		if (block.getBlockData() instanceof Chest chestBlockData)
+		{
+			chestBlockData.setType(chestType);
+			block.setBlockData(chestBlockData, false);
+		}
 	}
 
 

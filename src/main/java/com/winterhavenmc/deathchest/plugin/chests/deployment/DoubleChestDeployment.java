@@ -26,6 +26,7 @@ import com.winterhavenmc.deathchest.plugin.chests.search.SearchResultCode;
 import com.winterhavenmc.deathchest.plugin.models.deathchest.DeathChest;
 import com.winterhavenmc.deathchest.plugin.models.deathchest.ValidDeathChest;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -170,14 +171,17 @@ public class DoubleChestDeployment extends AbstractDeployment implements Deploym
 				}
 			}
 
-			// place chest at result location
-			placeChest(validDeathChest, LocationUtilities.getLocationToRight(searchResult.getLocation()), ChestBlockType.LEFT_CHEST);
+			Location rightLocation = LocationUtilities.getLocationToRight(searchResult.getLocation());
 
-			// set chest type to left/right for double chest
+			// clear replaceable block (grass, flowers, snow) at second chest location
+			rightLocation.getBlock().setType(Material.AIR, false);
 
-			// set chest block state
-			setChestBlockState(searchResult.getLocation().getBlock(), Chest.Type.RIGHT);
-			setChestBlockState(LocationUtilities.getLocationToRight(searchResult.getLocation()).getBlock(), Chest.Type.LEFT);
+			// place second chest at right location
+			placeChest(validDeathChest, rightLocation, ChestBlockType.LEFT_CHEST);
+
+			// set chest block state (correct left/right orientation so DoubleChestInventory merges to 54 slots)
+			setChestBlockState(searchResult.getLocation().getBlock(), Chest.Type.LEFT);
+			setChestBlockState(rightLocation.getBlock(), Chest.Type.RIGHT);
 
 			// put remaining items in result after filling chest
 			searchResult.setRemainingItems(plugin.chestManager.fill(remainingItems, validDeathChest));

@@ -11,23 +11,28 @@
  * General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ * along with this program. If not, see <http://gnu.org>.
  *
  */
 
 package com.winterhavenmc.deathchest.plugin.commands;
 
 import com.winterhavenmc.deathchest.plugin.PluginMain;
-import com.winterhavenmc.deathchest.plugin.messages.Macro;
 import com.winterhavenmc.deathchest.plugin.messages.MessageId;
 import com.winterhavenmc.deathchest.plugin.models.deathchest.ValidDeathChest;
 import com.winterhavenmc.deathchest.plugin.sounds.SoundId;
 
+import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
+import java.io.File;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -43,11 +48,6 @@ final class ListCommand extends SubcommandAbstract
 	private final PluginMain plugin;
 
 
-	/**
-	 * Class constructor
-	 *
-	 * @param plugin reference to plugin main class
-	 */
 	ListCommand(final PluginMain plugin)
 	{
 		this.plugin = Objects.requireNonNull(plugin);
@@ -74,9 +74,9 @@ final class ListCommand extends SubcommandAbstract
 
 	@Override
 	public List<String> onTabComplete(final @Nonnull CommandSender sender,
-	                                  final @Nonnull Command command,
-	                                  final @Nonnull String alias,
-	                                  final String[] args)
+									  final @Nonnull Command command,
+									  final @Nonnull String alias,
+									  final String[] args)
 	{
 		final List<String> returnList = new LinkedList<>();
 
@@ -84,7 +84,6 @@ final class ListCommand extends SubcommandAbstract
 		{
 			if (sender.hasPermission("deathchest.list.other"))
 			{
-				// get map of chest ownerUUID,name from all current chests
 				Map<UUID, String> chestOwners = new HashMap<>();
 				for (ValidDeathChest validDeathChest : plugin.chestManager.getAllChests())
 				{
@@ -98,46 +97,35 @@ final class ListCommand extends SubcommandAbstract
 		return returnList;
 	}
 
-
 	@Override
 	public boolean onCommand(final CommandSender sender, final List<String> args)
 	{
-		// if command sender does not have permission to list death chests, output error message and return true
 		if (!sender.hasPermission("deathchest.list"))
 		{
-			plugin.messageBuilder.compose(sender, MessageId.COMMAND_FAIL_LIST_PERMISSION).send();
+			sendListMessage(sender, MessageId.COMMAND_FAIL_LIST_PERMISSION, Map.of());
 			plugin.soundConfig.playSound(sender, SoundId.COMMAND_FAIL);
 			return true;
 		}
 
-		// check if max args exceeded
 		if (OVER_MAX_ARGS.test(args))
 		{
-			plugin.messageBuilder.compose(sender, MessageId.COMMAND_FAIL_ARGS_COUNT_OVER).send();
+			sendListMessage(sender, MessageId.COMMAND_FAIL_ARGS_COUNT_OVER, Map.of());
 			displayUsage(sender);
 			plugin.soundConfig.playSound(sender, SoundId.COMMAND_FAIL);
 			return true;
 		}
 
-		// get player name string from args, or null if not found
 		String passedPlayerName = getNameFromArgs(args);
-
-		// create empty list of records
 		List<ValidDeathChest> displayRecords = new ArrayList<>();
-
-		// true if listing should include player names
 		boolean displayNames = true;
 
-		// if no target player entered
 		if (passedPlayerName.isEmpty())
 		{
-			// if sender is a player, add all of player's chests to display list
 			if (sender instanceof Player player)
 			{
 				displayRecords = getChestsForPlayer(player);
 				displayNames = false;
 			}
-			// else add all chests to display list
 			else
 			{
 				displayRecords = new ArrayList<>(plugin.chestManager.getAllChests());
@@ -145,15 +133,12 @@ final class ListCommand extends SubcommandAbstract
 		}
 		else
 		{
-			// if player has deathchest.list.other permission...
 			if (sender.hasPermission("deathchest.list.other"))
 			{
-				// if wildcard character entered, add all chest records to display list
 				if (passedPlayerName.equals("*"))
 				{
 					displayRecords = new ArrayList<>(plugin.chestManager.getAllChests());
 				}
-				// else match chest records to entered target player name prefix
 				else
 				{
 					for (ValidDeathChest validDeathChest : plugin.chestManager.getAllChests())
@@ -165,11 +150,9 @@ final class ListCommand extends SubcommandAbstract
 					}
 				}
 			}
-
-			// else send permission denied message and return true
 			else
 			{
-				plugin.messageBuilder.compose(sender, MessageId.COMMAND_FAIL_LIST_OTHER_PERMISSION).send();
+				sendListMessage(sender, MessageId.COMMAND_FAIL_LIST_OTHER_PERMISSION, Map.of());
 				plugin.soundConfig.playSound(sender, SoundId.COMMAND_FAIL);
 				return true;
 			}
@@ -181,34 +164,26 @@ final class ListCommand extends SubcommandAbstract
 
 	@SuppressWarnings("SameReturnValue")
 	private boolean displayChestList(final CommandSender sender,
-	                                 final List<String> args,
-	                                 final List<ValidDeathChest> displayRecords,
-	                                 final boolean displayNames)
+									 final List<String> args,
+									 final List<ValidDeathChest> displayRecords,
+									 final boolean displayNames)
 	{
-		// if display list is empty, output list empty message and return
 		if (displayRecords.isEmpty())
 		{
-			plugin.messageBuilder.compose(sender, MessageId.LIST_EMPTY).send();
+			sendListMessage(sender, MessageId.LIST_EMPTY, Map.of());
 			return true;
 		}
 
-		// make mutable copy of list
 		List<ValidDeathChest> sortableChests = new ArrayList<>(displayRecords);
-
-		// sort by expiration time
 		sortableChests.sort(Comparator.comparing(ValidDeathChest::expirationTime));
 
-		// get list page size from configuration
-		int itemsPerPage = plugin.getConfig().getInt("list-page-size-player");
+		int itemsPerPage = Math.max(1, plugin.getConfig().getInt("list-page-size-player", 5));
 		if (sender instanceof ConsoleCommandSender)
 		{
-			itemsPerPage = plugin.getConfig().getInt("list-page-size-console");
+			itemsPerPage = Math.max(1, plugin.getConfig().getInt("list-page-size-console", 10));
 		}
 
-		// get page number from args; defaults to 1 if not found
 		int page = getPageFromArgs(args);
-
-		// get page count
 		int pageCount = ((sortableChests.size() - 1) / itemsPerPage) + 1;
 		if (page > pageCount)
 		{
@@ -218,39 +193,59 @@ final class ListCommand extends SubcommandAbstract
 		int endIndex = Math.min((page * itemsPerPage), sortableChests.size());
 
 		List<ValidDeathChest> displayRange = sortableChests.subList(startIndex, endIndex);
-
 		int listCount = startIndex;
 
-		// display list header
-		displayListHeader(sender, page, pageCount);
+		sendListMessage(sender, MessageId.LIST_HEADER, Map.of(
+				"%PAGE_NUMBER%", String.valueOf(page),
+				"%PAGE_TOTAL%", String.valueOf(pageCount),
+				"%PAGE_COUNT%", String.valueOf(pageCount)
+		));
 
 		for (ValidDeathChest deathChest : displayRange)
 		{
-			// increment list counter
 			listCount++;
 
-			// if passedPlayerName is wildcard, display LIST_ITEM_ALL
+			final Location loc = deathChest.getLocation();
+			final String worldName = (loc != null && loc.getWorld() != null)
+					? loc.getWorld().getName()
+					: deathChest.worldName();
+			final String locFormatted = (loc != null)
+					? worldName + " [" + loc.getBlockX() + ", " + loc.getBlockY() + ", " + loc.getBlockZ() + "]"
+					: worldName;
+
+			final String expFormatted = formatRemainingTime(deathChest.expirationTime());
+			final Instant protEnd = (plugin.getConfig().getInt("chest-protection-time", -1) < 0)
+					? deathChest.expirationTime()
+					: deathChest.protectionTime();
+			final String protFormatted = formatRemainingTime(protEnd);
+
+
+			final Map<String, String> macros = new HashMap<>();
+			macros.put("%ITEM_NUMBER%", String.valueOf(listCount));
+			macros.put("%OWNER%", deathChest.ownerName() != null ? deathChest.ownerName() : "Unknown");
+			macros.put("%LOCATION%", locFormatted);
+			macros.put("%WORLD%", worldName != null ? worldName : "world");
+			macros.put("%EXPIRATION_DURATION%", expFormatted);
+			macros.put("%PROTECTION_DURATION%", protFormatted);
+			macros.put("%PROTECTION_DURATION_MINUTES%", protFormatted);
+
 			if (displayNames)
 			{
-				plugin.messageBuilder.compose(sender, MessageId.LIST_ITEM_ALL)
-						.setMacro(Macro.DEATH_CHEST, deathChest)
-						.setMacro(Macro.ITEM_NUMBER, listCount)
-						.send();
+				sendListMessage(sender, MessageId.LIST_ITEM_ALL, macros);
 			}
 			else
 			{
-				plugin.messageBuilder.compose(sender, MessageId.LIST_ITEM)
-						.setMacro(Macro.DEATH_CHEST, deathChest)
-						.setMacro(Macro.ITEM_NUMBER, listCount)
-						.send();
+				sendListMessage(sender, MessageId.LIST_ITEM, macros);
 			}
 		}
 
-		// display list footer
-		displayListFooter(sender, page, pageCount);
+		sendListMessage(sender, MessageId.LIST_FOOTER, Map.of(
+				"%PAGE_NUMBER%", String.valueOf(page),
+				"%PAGE_TOTAL%", String.valueOf(pageCount),
+				"%PAGE_COUNT%", String.valueOf(pageCount)
+		));
 		return true;
 	}
-
 
 	private List<ValidDeathChest> getChestsForPlayer(final Player player)
 	{
@@ -260,24 +255,71 @@ final class ListCommand extends SubcommandAbstract
 	}
 
 
-	private void displayListHeader(final CommandSender sender, final int page, final int pageCount)
+	private String formatRemainingTime(final Instant targetEnd)
 	{
-		// display list header
-		plugin.messageBuilder.compose(sender, MessageId.LIST_HEADER)
-				.setMacro(Macro.PAGE_NUMBER, page)
-				.setMacro(Macro.PAGE_TOTAL, pageCount)
-				.send();
+		final String lang = plugin.getConfig().getString("language", "en-US");
+		final File langFile = new File(plugin.getDataFolder(), "language/" + lang + ".yml");
+		final YamlConfiguration yaml = langFile.exists()
+				? YamlConfiguration.loadConfiguration(langFile)
+				: new YamlConfiguration();
+
+		final String tsPrefix = yaml.contains("TIME_STRINGS") ? "TIME_STRINGS." : "MESSAGES.TIME_STRINGS.";
+
+		if (targetEnd == null || !targetEnd.isAfter(Instant.EPOCH))
+		{
+			return yaml.getString(tsPrefix + "UNLIMITED", "бесконечно");
+		}
+		final long remainingMillis = Duration.between(Instant.now(), targetEnd).toMillis();
+		if (remainingMillis <= 0)
+		{
+			return yaml.getString(tsPrefix + "LESS_THAN_ONE", "меньше минуты");
+		}
+		final long totalMinutes = Math.max(1L, (remainingMillis + 59_999L) / 60_000L);
+		if (totalMinutes >= 1440 && totalMinutes % 1440 == 0)
+		{
+			long days = totalMinutes / 1440;
+			return days + " " + yaml.getString(tsPrefix + (days == 1 ? "DAY" : "DAY_PLURAL"), "дн.");
+		}
+		if (totalMinutes >= 60 && totalMinutes % 60 == 0)
+		{
+			long hours = totalMinutes / 60;
+			return hours + " " + yaml.getString(tsPrefix + (hours == 1 ? "HOUR" : "HOUR_PLURAL"), "ч.");
+		}
+		return totalMinutes + " " + yaml.getString(tsPrefix + (totalMinutes == 1 ? "MINUTE" : "MINUTE_PLURAL"), "мин.");
 	}
 
 
-	private void displayListFooter(final CommandSender sender, final int page, final int pageCount)
+	@SuppressWarnings("deprecation")
+	private void sendListMessage(final CommandSender sender, final MessageId messageId, final Map<String, String> macros)
 	{
-		// display list footer
-		plugin.messageBuilder.compose(sender, MessageId.LIST_FOOTER)
-				.setMacro(Macro.PAGE_NUMBER, page)
-				.setMacro(Macro.PAGE_TOTAL, pageCount)
-				.send();
+		final String lang = plugin.getConfig().getString("language", "en-US");
+		final File langFile = new File(plugin.getDataFolder(), "language/" + lang + ".yml");
+		if (!langFile.exists())
+		{
+			sender.sendMessage(ChatColor.RED + "[DeathChest] Language file not found: " + langFile.getName());
+			return;
+		}
+		final YamlConfiguration yaml = YamlConfiguration.loadConfiguration(langFile);
+		final String key = messageId.name();
+		final String base = yaml.contains("MESSAGES." + key) ? "MESSAGES." + key : key;
+
+		if (!yaml.contains(base) || !yaml.getBoolean(base + ".enabled", true))
+		{
+			return;
+		}
+		String text = yaml.getString(base + ".string");
+		if (text == null || text.isEmpty())
+		{
+			return;
+		}
+		for (Map.Entry<String, String> entry : macros.entrySet())
+		{
+			text = text.replace(entry.getKey(), entry.getValue());
+		}
+		sender.sendMessage(ChatColor.translateAlternateColorCodes('&', text));
 	}
+
+
 
 	private String getNameFromArgs(final List<String> args)
 	{
@@ -290,6 +332,7 @@ final class ListCommand extends SubcommandAbstract
 		}
 		return "";
 	}
+
 
 	private int getPageFromArgs(final List<String> args)
 	{
@@ -323,22 +366,17 @@ final class ListCommand extends SubcommandAbstract
 
 	private boolean isNumeric(final String strNum)
 	{
-		// if string is null or empty return false
 		if (strNum == null || strNum.isEmpty())
 		{
 			return false;
 		}
-		else
+		for (int i = 0; i < strNum.length(); i++)
 		{
-			for (int i = 0; i < strNum.length(); i++)
+			if (!Character.isDigit(strNum.charAt(i)))
 			{
-				if (!Character.isDigit(strNum.charAt(i)))
-				{
-					return false;
-				}
+				return false;
 			}
 		}
-
 		return true;
 	}
 

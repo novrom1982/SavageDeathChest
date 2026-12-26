@@ -237,7 +237,7 @@ public abstract class AbstractDeployment implements Deployment
 	{
 		Directional blockData = (Directional) block.getBlockData();
 		blockData.setFacing(LocationUtilities.getCardinalBlockFace(location));
-		block.setBlockData(blockData);
+		block.setBlockData(blockData, false);
 	}
 
 

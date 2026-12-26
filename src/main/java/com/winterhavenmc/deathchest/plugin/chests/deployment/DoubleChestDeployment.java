@@ -180,8 +180,8 @@ public class DoubleChestDeployment extends AbstractDeployment implements Deploym
 			placeChest(validDeathChest, rightLocation, ChestBlockType.LEFT_CHEST);
 
 			// set chest block state (correct left/right orientation so DoubleChestInventory merges to 54 slots)
-			setChestBlockState(searchResult.getLocation().getBlock(), Chest.Type.LEFT);
-			setChestBlockState(rightLocation.getBlock(), Chest.Type.RIGHT);
+			setChestBlockState(searchResult.getLocation().getBlock(), Chest.Type.RIGHT);
+			setChestBlockState(rightLocation.getBlock(), Chest.Type.LEFT);
 
 			// put remaining items in result after filling chest
 			searchResult.setRemainingItems(plugin.chestManager.fill(remainingItems, validDeathChest));
